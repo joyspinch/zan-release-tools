@@ -77,7 +77,7 @@ find "$SRC" -maxdepth 1 -name '*.so*' -exec cp {} "$OUT_DIR/" \;
 [ -z "$STEAM_SDK" ] || cp "$(steam_redist "$STEAM_SDK" linux64)" "$OUT_DIR/libsteam_api.so"
 [ -z "$STEAM_APPID" ] || write_appid "$OUT_DIR" "$STEAM_APPID"
 for e in ${EXTRAS[@]+"${EXTRAS[@]}"}; do cp "$e" "$OUT_DIR/"; done
-copy_legal "$OUT_DIR"
+copy_legal "$OUT_DIR" linux
 
 # ---- 依赖自检（只在 Linux 上有 ldd / readelf）
 if command -v readelf >/dev/null; then

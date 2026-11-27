@@ -162,7 +162,7 @@ fi
 # 资源与附带文件
 for r in ${RESOURCES[@]+"${RESOURCES[@]}"}; do [ -d "$r" ] || die "资源目录不存在：$r"; ditto "$r" "$APP/Contents/Resources/$(basename "$r")"; done
 for e in ${EXTRAS[@]+"${EXTRAS[@]}"}; do [ -f "$e" ] || die "文件不存在：$e"; cp "$e" "$APP/Contents/Resources/"; done
-copy_legal "$APP/Contents/Resources"
+copy_legal "$APP/Contents/Resources" mac
 
 # 图标：PNG → 方形 1024 → iconset → icns
 ICON_KEY=""

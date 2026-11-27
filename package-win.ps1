@@ -118,8 +118,9 @@ try {
     Warn "已写入 steam_appid.txt（仅供测试；正式 depot 不要带）"
   }
   foreach ($e in $Extra) { Copy-Item $e $Out }
-  $notices = Join-Path $ReleaseDir 'out/THIRD_PARTY_NOTICES.txt'
-  if (Test-Path $notices) { Copy-Item $notices $Out } else { Warn "还没有生成 THIRD_PARTY_NOTICES.txt（先跑 python3 third-party-licenses.py）" }
+  $notices = Join-Path $ReleaseDir 'out/THIRD_PARTY_NOTICES-win.txt'
+  if (-not (Test-Path $notices)) { $notices = Join-Path $ReleaseDir 'out/THIRD_PARTY_NOTICES.txt' }
+  if (Test-Path $notices) { Copy-Item $notices (Join-Path $Out 'THIRD_PARTY_NOTICES.txt') } else { Warn "还没有生成 THIRD_PARTY_NOTICES.txt（先跑 python3 third-party-licenses.py）" }
 
   # ---------------------------------------------------------------- 版本资源（可选，rcedit）
   $rcedit = Get-Command rcedit -ErrorAction SilentlyContinue

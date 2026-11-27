@@ -68,11 +68,14 @@ write_appid() {
 
 # 复制第三方声明。游戏自己的 LICENSE（仓库里多是 MIT 源码许可）故意不复制：
 # 商业版的最终用户许可由发行方决定，需要时用 --extra 显式带上。
+# copy_legal <目标目录> <mac|win|linux>：优先用该平台那份，没有就用合并版
 copy_legal() {
-  local dest="$1"
+  local dest="$1" plat="${2:-}" f
   mkdir -p "$dest"
-  if [ -f "$RELEASE_DIR/out/THIRD_PARTY_NOTICES.txt" ]; then
-    cp "$RELEASE_DIR/out/THIRD_PARTY_NOTICES.txt" "$dest/"
+  f="$RELEASE_DIR/out/THIRD_PARTY_NOTICES-$plat.txt"
+  [ -n "$plat" ] && [ -f "$f" ] || f="$RELEASE_DIR/out/THIRD_PARTY_NOTICES.txt"
+  if [ -f "$f" ]; then
+    cp "$f" "$dest/THIRD_PARTY_NOTICES.txt"
   else
     warn "还没有生成 THIRD_PARTY_NOTICES.txt（先跑 python3 third-party-licenses.py）"
   fi
