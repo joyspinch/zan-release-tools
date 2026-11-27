@@ -1,0 +1,22 @@
+// SteamPipe depot 构建脚本模板（每个平台一个 depot）
+"DepotBuild"
+{
+	"DepotID"     "{{DEPOT_ID}}"
+	// depot 内容根：package-*.sh 产出的目录，原样成为玩家安装目录
+	"ContentRoot" "{{CONTENT_ROOT}}"
+	"FileMapping"
+	{
+		"LocalPath" "*"
+		"DepotPath" "."
+		"Recursive" "1"
+	}
+	// 测试用文件、打包副产物不进 depot
+	"FileExclusion" "steam_appid.txt"
+	"FileExclusion" "*.zip"
+	"FileExclusion" "*.dmg"
+	"FileExclusion" "*.tar.gz"
+	"FileExclusion" "*.entitlements"
+	"FileExclusion" "notarize-*.json"
+	"FileExclusion" "*.pdb"
+	"FileExclusion" ".DS_Store"
+}

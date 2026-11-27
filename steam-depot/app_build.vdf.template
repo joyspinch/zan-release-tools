@@ -1,0 +1,18 @@
+// SteamPipe 应用构建脚本模板 —— 由 make-vdf.sh 填充后放在 out/<游戏>/steam/
+// 上传（用户自己执行，本工具绝不上传）：
+//   steamcmd +login <构建账号> +run_app_build "<本文件绝对路径>" +quit
+"AppBuild"
+{
+	"AppID"       "{{APPID}}"
+	"Desc"        "{{DESC}}"
+	// 先用 1 试跑：只生成清单、不上传，检查 BuildOutput 里的日志确认文件列表
+	"Preview"     "{{PREVIEW}}"
+	// 留空 = 上传后不自动设为某分支的当前版本；需要时填测试分支名（不能填 default）
+	"SetLive"     "{{SETLIVE}}"
+	"ContentRoot" ""
+	"BuildOutput" "{{BUILD_OUTPUT}}"
+	"Depots"
+	{
+{{DEPOT_LINES}}
+	}
+}
