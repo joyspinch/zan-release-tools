@@ -32,8 +32,9 @@ resolve_game() {
 # build.sh 普遍用 grep 吞掉 zanc 输出并以 `test -x` 判成败，所以这里另存完整日志。
 build_game() {
   local game="$1" out="$2"; shift 2
-  local logf="${out}.build.log"
-  mkdir -p "$(dirname "$out")"
+  local tag; tag="$(basename "$game")-$(printf '%s' "$*" | tr -c 'A-Za-z0-9-' '_' | cut -c1-60)"
+  local logf="$RELEASE_DIR/out/logs/$tag.log"
+  mkdir -p "$(dirname "$out")" "$RELEASE_DIR/out/logs"
   rm -f "$out"
   log "构建 $(basename "$game") → $out  (zanc 额外参数：--publish --link-mode static $*)"
   if ! OUT="$out" bash "$game/build.sh" --publish --link-mode static "$@" >"$logf" 2>&1; then
