@@ -1,0 +1,5 @@
+out/
+*.zip
+*.dmg
+__pycache__/
+.DS_Store
