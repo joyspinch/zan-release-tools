@@ -21,9 +21,11 @@
 #   --extra <文件>         额外复制到 Contents/Resources/（如 EULA.txt，可重复）
 #   --build-arg <参数>     透传给 build.sh → zanc（可重复）
 #   --native-link          用本机目标链接（MACOSX_DEPLOYMENT_TARGET=--min-macos），只出本机架构。
-#                          默认走 zanc 交叉目标（SDK 版本被记为 11.0）；若发现交叉产物在新系统上
-#                          有渲染/截图异常，用它对照（见 README「已知问题」）
-#   --smoke [秒]           签名后直接运行包内可执行文件 N 秒（默认 6），进程提前退出则失败
+#                          默认走 zanc 交叉目标 + 影子 ZAN_HOME（去掉 zanrt_gui.o 垫片，见 lib/common.sh）
+#   --smoke [秒]           签名后跑 smoke-mac.sh：进程不崩 + 有可见窗口 + 截图非空白（默认 8 秒）
+#   --smoke-env K=V        冒烟时额外传的环境变量（可重复；{SHOTDIR} 替换为截图目录），
+#                          如 --smoke-env 'ZFT_TOUR={SHOTDIR}'；游戏通用约定见 README 的 ZAN_SMOKE_SHOT
+#   --smoke-strict         画面未验证（没拿到截图 / 锁屏）也算失败
 #   --out <目录>           产物目录（默认 tools/release/out/<游戏>/mac）
 # Steam：
 #   --steam-sdk <目录>     Steamworks SDK 的 sdk/ 目录；给了就把 libsteam_api.dylib 放进 Contents/MacOS
@@ -42,7 +44,7 @@ source "$(dirname "$0")/lib/common.sh"
 
 GAME=""; NAME=""; NAME_EN=""; BUNDLE_ID=""; VERSION=""; BUILD_NO=""; ICON=""; EXE=""
 ARCH="universal"; CATEGORY="public.app-category.games"; MIN_MACOS="11.0"; COPYRIGHT=""
-SIGN="-"; ENTITLEMENTS=""; NOTARIZE=""; DMG=0; ZIP=1; OUT_DIR=""; NATIVE=0; SMOKE=0
+SIGN="-"; ENTITLEMENTS=""; NOTARIZE=""; DMG=0; ZIP=1; OUT_DIR=""; NATIVE=0; SMOKE=0; SMOKE_STRICT=0; SMOKE_ENVS=()
 STEAM_SDK=""; STEAM_APPID=""
 RESOURCES=(); EXTRAS=(); BUILD_ARGS=()
 
@@ -70,7 +72,9 @@ while [ $# -gt 0 ]; do
     --notarize) NOTARIZE="$2"; shift 2 ;;
     --dmg) DMG=1; shift ;;
     --native-link) NATIVE=1; shift ;;
-    --smoke) if [[ "${2:-}" =~ ^[0-9]+$ ]]; then SMOKE="$2"; shift 2; else SMOKE=6; shift; fi ;;
+    --smoke) if [[ "${2:-}" =~ ^[0-9]+$ ]]; then SMOKE="$2"; shift 2; else SMOKE=8; shift; fi ;;
+    --smoke-env) SMOKE_ENVS+=(--env "$2"); [ "$SMOKE" -gt 0 ] || SMOKE=8; shift 2 ;;
+    --smoke-strict) SMOKE_STRICT=1; [ "$SMOKE" -gt 0 ] || SMOKE=8; shift ;;
     --no-zip) ZIP=0; shift ;;
     -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
     -*) die "未知参数 $1" ;;
@@ -107,13 +111,17 @@ log "游戏 $GAME_ID  版本 $VERSION  架构 ${ARCHES[*]}  签名 $([ "$SIGN" =
 # 用 zanc 交叉目标 macos-arm64 / macos-x64 而不是本机目标：
 # 本机链接会把 LC_BUILD_VERSION minos 打成宿主系统版本（实测 27.2），老系统无法启动；
 # 交叉链接固定 -platform_version macos 11.0，且把 zan_gui 等驱动作为 dylib 放到 exe 旁。
+[ "$NATIVE" = 1 ] || SHADOW="$(make_mac_shadow)"
 for a in "${ARCHES[@]}"; do
   if [ "$NATIVE" = 1 ]; then
     # 本机链接：驱动静态链进 exe；zan 运行时 .o 按宿主系统编译，链接器会告警 "built for newer macOS"，
     # 意味着老系统上可能缺符号——发行前务必在最低支持版本的真机上试跑。
     MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" build_game "$GAME" "$WORK/build-$a/$EXE" ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"}
   else
-    build_game "$GAME" "$WORK/build-$a/$EXE" --target "macos-$a" ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"}
+    # 交叉目标：经影子 ZAN_HOME 构建，避免链入 zanrt_gui.o 垫片（根因见 lib/common.sh make_mac_shadow）
+    ZAN_HOME="$SHADOW" build_game "$GAME" "$WORK/build-$a/$EXE" --target "macos-$a" ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"}
+    # 交叉产物的 GUI 实现应全部来自 libzan_gui.dylib（本机静态链接时这些符号本就在 exe 里，不查）
+    [ ! -f "$WORK/build-$a/libzan_gui.dylib" ] || check_no_gui_shim "$WORK/build-$a/$EXE"
   fi
 done
 
@@ -266,14 +274,16 @@ else
 fi
 codesign --verify --strict --verbose=2 "$APP" 2>&1 | sed 's/^/  /' >&2
 
-# 冒烟：在空目录里启动（zan 驱动会按裸文件名 dlopen，cwd 里的同名 dylib 会被误加载）
+# 冒烟：进程 + 窗口 + 画面（详见 smoke-mac.sh）
 if [ "$SMOKE" -gt 0 ]; then
-  log "冒烟运行 ${SMOKE}s ……"
-  ( cd "$WORK" && mkdir -p smoke && cd smoke && "$APP/Contents/MacOS/$EXE" >"$WORK/smoke.log" 2>&1 & echo $! > "$WORK/smoke.pid" )
-  sleep "$SMOKE"
-  SP="$(cat "$WORK/smoke.pid")"
-  if kill -0 "$SP" 2>/dev/null; then kill "$SP"; log "冒烟通过（${SMOKE}s 内未退出）"
-  else tail -20 "$WORK/smoke.log" >&2; die "冒烟失败：程序在 ${SMOKE}s 内退出"; fi
+  SMOKE_ARGS=(--seconds "$SMOKE" ${SMOKE_ENVS[@]+"${SMOKE_ENVS[@]}"})
+  [ "$SMOKE_STRICT" = 1 ] && SMOKE_ARGS+=(--strict)
+  SRC=0; "$RELEASE_DIR/smoke-mac.sh" "$APP" "${SMOKE_ARGS[@]}" || SRC=$?
+  case "$SRC" in
+    0) ;;
+    3|4) warn "画面未验证（见上），产物照常输出；正式发行前请人工确认或加 --smoke-strict" ;;
+    *) die "冒烟失败，停止打包（.app 留在 $APP 便于排查）" ;;
+  esac
 fi
 
 # ---------------------------------------------------------------- 4. 公证【未实测】

@@ -82,3 +82,53 @@ copy_legal() {
 }
 
 human_size() { du -sh "$1" 2>/dev/null | awk '{print $1}'; }
+
+# ---------------------------------------------------------------------------
+# macOS 交叉目标的影子 ZAN_HOME（绕开 zanrt_gui.o 兼容垫片）
+#
+# 根因（2026-11-27 定位）：zanc 的 macOS 交叉链接（src/compiler/driver/linker_cross_apple.c）
+# 只要程序用到 zan_gui，就无条件把 build/macos/<arch>/zanrt_gui.o（源 src/drivers/gui/gui_compat_mac.c，
+# 给旧版驱动用的兼容垫片）链进 exe。垫片自己定义了 zan_gui_present_full（空函数）、
+# zan_gui_event_seq（自增计数）、zan_gui_event_flag（恒 0）、draw_polybatch 等；exe 内定义优先于
+# libzan_gui.dylib 的真实实现 → 从不 present、GuiHost 判窗口不可见、Render 不被调用 → 白屏。
+# 本机目标链接不带这个垫片，所以正常。
+#
+# 不改 zan-lang 的绕法：在 out/.zan-shadow 用符号链接镜像整个 zan-lang，唯独 build/macos/<arch>/
+# 下不放 zanrt_gui.o。zanc 用 _NSGetExecutablePath 定位自身（不解析符号链接），于是在影子树里
+# 找不到垫片就不链；toolchain/ 回退路径相对 build/（影子里不存在）和 cwd（游戏目录，也不存在）。
+# 所有游戏的 build.sh 都认 ZAN_HOME 环境变量。
+make_mac_shadow() {
+  local Z="$ZAN_HOME" S="$RELEASE_DIR/out/.zan-shadow" e b f
+  [ -x "$Z/build/zanc" ] || die "找不到 $Z/build/zanc"
+  rm -rf "$S"; mkdir -p "$S/build/macos"
+  for e in "$Z"/* "$Z"/.[!.]*; do
+    [ -e "$e" ] || continue; b="$(basename "$e")"
+    [ "$b" = build ] || ln -s "$e" "$S/$b"
+  done
+  for e in "$Z"/build/* "$Z"/build/.[!.]*; do
+    [ -e "$e" ] || continue; b="$(basename "$e")"
+    [ "$b" = macos ] || ln -s "$e" "$S/build/$b"
+  done
+  for e in "$Z"/build/macos/*; do
+    b="$(basename "$e")"
+    if [ -d "$e" ]; then
+      mkdir -p "$S/build/macos/$b"
+      for f in "$e"/*; do [ "$(basename "$f")" = zanrt_gui.o ] || ln -s "$f" "$S/build/macos/$b/"; done
+    else
+      ln -s "$e" "$S/build/macos/$b"
+    fi
+  done
+  [ ! -e "$S/build/toolchain" ] || die "影子树意外含 build/toolchain，垫片回退路径未被屏蔽"
+  printf '%s' "$S"
+}
+
+# 垫片符号守卫：exe 里若"定义"了这些本应来自 libzan_gui 的符号，说明垫片被链进来了
+check_no_gui_shim() {  # 仅用于驱动以 dylib 形式分发的交叉产物
+  local exe="$1" s bad="" syms
+  # 先落到变量：管道里 grep -q 提前退出会让上游吃 SIGPIPE，pipefail 下整条判为失败
+  syms="$(nm -U -arch all "$exe" 2>/dev/null | awk '$2 ~ /^[TtDdSs]$/ {print $NF}' || true)"
+  for s in _zan_gui_present_full _zan_gui_event_seq _zan_gui_event_flag; do
+    if grep -qx -- "$s" <<<"$syms"; then bad="$bad $s"; fi
+  done
+  [ -z "$bad" ] || die "$(basename "$exe") 定义了$bad —— zanrt_gui.o 兼容垫片被链入，产物会白屏"
+}
