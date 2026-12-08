@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # macOS .app 渲染冒烟（package-mac.sh --smoke 调用它，也可单独跑）
 #
-# 用法：smoke-mac.sh <X.app> [--seconds N] [--env K=V]... [--strict]
+# 用法：smoke-mac.sh <X.app> [--seconds N] [--env K=V]... [--strict] [--arch x86_64] [--no-screencapture]
+#   --arch x86_64       用 arch -x86_64 启动 universal 包的 x86_64 切片（Apple 芯片上走 Rosetta）
+#   --no-screencapture  不截窗口，只用游戏自截（模拟没有屏幕录制权限的机器，测 ZAN_SMOKE_SHOT 兜底）
 #
 # 判据（逐级）：
 #   0. 静态（仅旧引擎）：.app 里带 libzan_gui.dylib 时，exe 不得定义 zanrt_gui.o 垫片符号。
@@ -24,13 +26,15 @@
 set -euo pipefail
 source "$(dirname "$0")/lib/common.sh"
 
-APP=""; SECS=8; STRICT=0; ENVS=()
+APP=""; SECS=15; STRICT=0; ENVS=(); RUNARCH=""; NOCAP=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --seconds) SECS="$2"; shift 2 ;;
     --env) ENVS+=("$2"); shift 2 ;;
     --strict) STRICT=1; shift ;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    --arch) RUNARCH="$2"; shift 2 ;;
+    --no-screencapture) NOCAP=1; shift ;;
+    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
     -*) die "未知参数 $1" ;;
     *) APP="$1"; shift ;;
   esac
@@ -63,12 +67,15 @@ LOCKED="$(swift "$PROBE" lock 2>/dev/null | sed -n 's/^locked=//p')"
 ENV_ARGS=("ZAN_SMOKE=1" "ZAN_SMOKE_SHOT=$SHOTDIR/smoke.zpx")
 for e in ${ENVS[@]+"${ENVS[@]}"}; do ENV_ARGS+=("${e//\{SHOTDIR\}/$SHOTDIR}"); done
 log "冒烟运行 ${SECS}s：$EXE（空目录启动，避免 cwd 里的同名 dylib 被加载）"
-( cd "$SW/cwd" && exec env "${ENV_ARGS[@]}" "$APP/Contents/MacOS/$EXE" >"$SW/log" 2>&1 ) &
+LAUNCH=("$APP/Contents/MacOS/$EXE")
+[ -z "$RUNARCH" ] || LAUNCH=(arch "-$RUNARCH" "$APP/Contents/MacOS/$EXE")
+( cd "$SW/cwd" && exec env "${ENV_ARGS[@]}" "${LAUNCH[@]}" >"$SW/log" 2>&1 ) &
 PID=$!
 
 WIN=""; EXITED=""; RC=0; CAP_TRIED=0; CAP_OK=0; WINSHOTS=()
 capture() {  # 截一张真实窗口；需要屏幕录制权限，没有就静默失败
   local f="$SW/win-$1.png"
+  [ "$NOCAP" = 0 ] || return 0
   CAP_TRIED=1
   if screencapture -x -o -l "${WIN%% *}" "$f" 2>/dev/null && [ -s "$f" ]; then
     CAP_OK=1; WINSHOTS+=("$f")

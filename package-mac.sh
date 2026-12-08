@@ -12,7 +12,9 @@
 #   --icon <png>           方形 PNG（建议 1024×1024）→ AppIcon.icns；不给则无图标
 #   --name-en <名>         英文名：作 CFBundleName 基础值，--name 放 zh-Hans 本地化
 #   --exe <名>             可执行文件名（默认 = 游戏目录名，ASCII）
-#   --arch <a>             universal（默认）| arm64 | x64
+#   --arch <a>             arm64（默认）| universal | x64
+#                          2026-12 新引擎下 x86_64 切片在 Rosetta 上窗口不呈现（白屏，见 README 已知问题），
+#                          所以默认只出 arm64；universal 要配 --smoke，冒烟会逐个切片验证
 #   --category <uti>       默认 public.app-category.games（如 ...card-games / ...strategy-games）
 #   --min-macos <v>        LSMinimumSystemVersion，默认 11.0（zanc 交叉目标固定按 11.0 链接）
 #   --build-number <n>     CFBundleVersion（默认 = --version）
@@ -22,7 +24,8 @@
 #   --build-arg <参数>     透传给 build.sh → zanc（可重复）
 #   --native-link          用本机目标链接（MACOSX_DEPLOYMENT_TARGET=--min-macos），只出本机架构。
 #                          默认走 zanc 交叉目标（universal、minos 11.0）；旧引擎时自动用影子 ZAN_HOME 去垫片
-#   --smoke [秒]           签名后跑 smoke-mac.sh：进程不崩 + 有可见窗口 + 截图非空白（默认 8 秒）
+#   --smoke [秒]           签名后跑 smoke-mac.sh：进程不崩 + 有可见窗口 + 截图非空白（默认 15 秒）；
+#                          包里每个架构切片各跑一次（x86_64 在 Apple 芯片上经 Rosetta）
 #   --smoke-env K=V        冒烟时额外传的环境变量（可重复；{SHOTDIR} 替换为截图目录），
 #                          如 --smoke-env 'ZFT_TOUR={SHOTDIR}'；游戏通用约定见 README 的 ZAN_SMOKE_SHOT
 #   --smoke-strict         画面未验证（没拿到截图 / 锁屏）也算失败
@@ -43,7 +46,7 @@ set -euo pipefail
 source "$(dirname "$0")/lib/common.sh"
 
 GAME=""; NAME=""; NAME_EN=""; BUNDLE_ID=""; VERSION=""; BUILD_NO=""; ICON=""; EXE=""
-ARCH="universal"; CATEGORY="public.app-category.games"; MIN_MACOS="11.0"; COPYRIGHT=""
+ARCH="arm64"; CATEGORY="public.app-category.games"; MIN_MACOS="11.0"; COPYRIGHT=""
 SIGN="-"; ENTITLEMENTS=""; NOTARIZE=""; DMG=0; ZIP=1; OUT_DIR=""; NATIVE=0; SMOKE=0; SMOKE_STRICT=0; SMOKE_ENVS=()
 STEAM_SDK=""; STEAM_APPID=""
 RESOURCES=(); EXTRAS=(); BUILD_ARGS=()
@@ -72,9 +75,9 @@ while [ $# -gt 0 ]; do
     --notarize) NOTARIZE="$2"; shift 2 ;;
     --dmg) DMG=1; shift ;;
     --native-link) NATIVE=1; shift ;;
-    --smoke) if [[ "${2:-}" =~ ^[0-9]+$ ]]; then SMOKE="$2"; shift 2; else SMOKE=8; shift; fi ;;
-    --smoke-env) SMOKE_ENVS+=(--env "$2"); [ "$SMOKE" -gt 0 ] || SMOKE=8; shift 2 ;;
-    --smoke-strict) SMOKE_STRICT=1; [ "$SMOKE" -gt 0 ] || SMOKE=8; shift ;;
+    --smoke) if [[ "${2:-}" =~ ^[0-9]+$ ]]; then SMOKE="$2"; shift 2; else SMOKE=15; shift; fi ;;
+    --smoke-env) SMOKE_ENVS+=(--env "$2"); [ "$SMOKE" -gt 0 ] || SMOKE=15; shift 2 ;;
+    --smoke-strict) SMOKE_STRICT=1; [ "$SMOKE" -gt 0 ] || SMOKE=15; shift ;;
     --no-zip) ZIP=0; shift ;;
     -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
     -*) die "未知参数 $1" ;;
@@ -281,12 +284,25 @@ codesign --verify --strict --verbose=2 "$APP" 2>&1 | sed 's/^/  /' >&2
 if [ "$SMOKE" -gt 0 ]; then
   SMOKE_ARGS=(--seconds "$SMOKE" ${SMOKE_ENVS[@]+"${SMOKE_ENVS[@]}"})
   [ "$SMOKE_STRICT" = 1 ] && SMOKE_ARGS+=(--strict)
-  SRC=0; "$RELEASE_DIR/smoke-mac.sh" "$APP" "${SMOKE_ARGS[@]}" || SRC=$?
-  case "$SRC" in
-    0) ;;
-    3|4) warn "画面未验证（见上），产物照常输出；正式发行前请人工确认或加 --smoke-strict" ;;
-    *) die "冒烟失败，停止打包（.app 留在 $APP 便于排查）" ;;
-  esac
+  HOST_SLICE="$(uname -m)"
+  for sl in $(lipo -archs "$APP/Contents/MacOS/$EXE"); do
+    ARCH_ARGS=()
+    if [ "$sl" != "$HOST_SLICE" ]; then
+      if [ "$sl" = x86_64 ] && [ "$HOST_SLICE" = arm64 ]; then
+        arch -x86_64 /usr/bin/true 2>/dev/null || { warn "未装 Rosetta，跳过 x86_64 切片冒烟"; continue; }
+        ARCH_ARGS=(--arch x86_64)
+      else
+        warn "本机无法运行 $sl 切片，跳过其冒烟"; continue
+      fi
+    fi
+    log "冒烟切片：$sl"
+    SRC=0; "$RELEASE_DIR/smoke-mac.sh" "$APP" "${SMOKE_ARGS[@]}" ${ARCH_ARGS[@]+"${ARCH_ARGS[@]}"} || SRC=$?
+    case "$SRC" in
+      0) ;;
+      3|4) warn "$sl 切片画面未验证（见上），产物照常输出；正式发行前请人工确认或加 --smoke-strict" ;;
+      *) die "$sl 切片冒烟失败（退出码 $SRC），停止打包（.app 留在 $APP 便于排查）$( [ "$sl" = x86_64 ] && echo '；新引擎 x86_64 呈现问题见 README，可改用 --arch arm64')" ;;
+    esac
+  done
 fi
 
 # ---------------------------------------------------------------- 4. 公证【未实测】
