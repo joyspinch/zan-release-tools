@@ -21,7 +21,7 @@
 #   --extra <文件>         额外复制到 Contents/Resources/（如 EULA.txt，可重复）
 #   --build-arg <参数>     透传给 build.sh → zanc（可重复）
 #   --native-link          用本机目标链接（MACOSX_DEPLOYMENT_TARGET=--min-macos），只出本机架构。
-#                          默认走 zanc 交叉目标 + 影子 ZAN_HOME（去掉 zanrt_gui.o 垫片，见 lib/common.sh）
+#                          默认走 zanc 交叉目标（universal、minos 11.0）；旧引擎时自动用影子 ZAN_HOME 去垫片
 #   --smoke [秒]           签名后跑 smoke-mac.sh：进程不崩 + 有可见窗口 + 截图非空白（默认 8 秒）
 #   --smoke-env K=V        冒烟时额外传的环境变量（可重复；{SHOTDIR} 替换为截图目录），
 #                          如 --smoke-env 'ZFT_TOUR={SHOTDIR}'；游戏通用约定见 README 的 ZAN_SMOKE_SHOT
@@ -111,17 +111,20 @@ log "游戏 $GAME_ID  版本 $VERSION  架构 ${ARCHES[*]}  签名 $([ "$SIGN" =
 # 用 zanc 交叉目标 macos-arm64 / macos-x64 而不是本机目标：
 # 本机链接会把 LC_BUILD_VERSION minos 打成宿主系统版本（实测 27.2），老系统无法启动；
 # 交叉链接固定 -platform_version macos 11.0，且把 zan_gui 等驱动作为 dylib 放到 exe 旁。
-[ "$NATIVE" = 1 ] || SHADOW="$(make_mac_shadow)"
+SHADOW="$ZAN_HOME"
+if [ "$NATIVE" != 1 ] && zan_has_native_gui_driver; then
+  SHADOW="$(make_mac_shadow)"   # 旧引擎：绕开 zanrt_gui.o 垫片
+  log "检测到旧版 libzan_gui 驱动，交叉构建走影子 ZAN_HOME（去掉 zanrt_gui.o 垫片）"
+fi
 for a in "${ARCHES[@]}"; do
   if [ "$NATIVE" = 1 ]; then
     # 本机链接：驱动静态链进 exe；zan 运行时 .o 按宿主系统编译，链接器会告警 "built for newer macOS"，
     # 意味着老系统上可能缺符号——发行前务必在最低支持版本的真机上试跑。
     MACOSX_DEPLOYMENT_TARGET="$MIN_MACOS" build_game "$GAME" "$WORK/build-$a/$EXE" ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"}
   else
-    # 交叉目标：经影子 ZAN_HOME 构建，避免链入 zanrt_gui.o 垫片（根因见 lib/common.sh make_mac_shadow）
+    # 交叉目标（旧引擎时 SHADOW 是去掉 zanrt_gui.o 的影子树，见 lib/common.sh）
     ZAN_HOME="$SHADOW" build_game "$GAME" "$WORK/build-$a/$EXE" --target "macos-$a" ${BUILD_ARGS[@]+"${BUILD_ARGS[@]}"}
-    # 交叉产物的 GUI 实现应全部来自 libzan_gui.dylib（本机静态链接时这些符号本就在 exe 里，不查）
-    [ ! -f "$WORK/build-$a/libzan_gui.dylib" ] || check_no_gui_shim "$WORK/build-$a/$EXE"
+    check_no_gui_shim "$WORK/build-$a/$EXE"
   fi
 done
 

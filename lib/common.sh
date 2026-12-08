@@ -122,8 +122,17 @@ make_mac_shadow() {
   printf '%s' "$S"
 }
 
-# 垫片符号守卫：exe 里若"定义"了这些本应来自 libzan_gui 的符号，说明垫片被链进来了
-check_no_gui_shim() {  # 仅用于驱动以 dylib 形式分发的交叉产物
+# 2026-12 起 zan-lang 把 GUI 换成纯 Zan 平台实现，物理删除了 libzan_gui 原生驱动；
+# 交叉链接只在程序导入 zan_gui 驱动时才链 zanrt_gui.o，新引擎下不再导入，垫片问题自然消失
+# （实测 zhafantian：链接命令里没有 zanrt_gui.o，exe 只依赖 libSystem/libobjc/libc++abi）。
+# 影子树只在 zan-lang 仍随包带 libzan_gui 驱动（旧引擎）时才需要。
+zan_has_native_gui_driver() {
+  ls "$ZAN_HOME"/packages/Zan.Gui/src/Gui/drivers/macos-*/libzan_gui.dylib >/dev/null 2>&1
+}
+
+# 垫片符号守卫：exe 里若"定义"了这些本应来自 libzan_gui 的符号，说明垫片被链进来了。
+# 适用于交叉产物（新旧引擎都不应定义）；旧引擎的本机静态链接会合法地把它们链进 exe，不要对其使用。
+check_no_gui_shim() {
   local exe="$1" s bad="" syms
   # 先落到变量：管道里 grep -q 提前退出会让上游吃 SIGPIPE，pipefail 下整条判为失败
   syms="$(nm -U -arch all "$exe" 2>/dev/null | awk '$2 ~ /^[TtDdSs]$/ {print $NF}' || true)"
