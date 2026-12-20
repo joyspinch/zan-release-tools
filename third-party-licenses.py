@@ -188,7 +188,8 @@ class Scanner:
         plat_dirs = {"mac": ["macos-arm64", "macos-x64"], "win": ["win-x64"], "linux": ["linux-x64"]}
         for t in sorted(self.targets):
             for plat in plat_dirs[t]:
-                for libs in self.zan.glob(f"packages/**/drivers/{plat}/static/*.libs"):
+                pkg_roots = [d for d in (self.zan / "packages", self.zan.parent / "zan-packages-split") if d.is_dir()]
+                for libs in [p for r in pkg_roots for p in r.glob(f"**/drivers/{plat}/static/*.libs")]:
                     drv = libs.stem
                     names = []
                     for line in read(libs).splitlines():
@@ -203,10 +204,10 @@ class Scanner:
                             if name == "fontconfig":
                                 self.use("expat", t, "fontconfig")   # fontconfig 依赖 expat 解析 XML
                             continue
-                        self.unknown.append(f"{libs.relative_to(self.zan)}：链接库 -l{name} 未在已知组件表中")
+                        self.unknown.append(f"{libs.name}：链接库 -l{name} 未在已知组件表中")
                 # WebView2Loader.dll：Zan.Gui 用到 WebView 组件时随 exe 分发
                 if t == "win":
-                    for b in self.zan.glob(f"packages/**/drivers/{plat}/*.bundle"):
+                    for b in [p for r in pkg_roots for p in r.glob(f"**/drivers/{plat}/*.bundle")]:
                         if "WebView2Loader.dll" in read(b):
                             c = self.comps["webview2"]
                             c.targets.add(t)
@@ -388,7 +389,7 @@ def render(scan: Scanner, out: Path, unresolved_out: Path) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--targets", default="mac,win,linux")
-    ap.add_argument("--zan-home", default=os.environ.get("ZAN_HOME", str(Path.home() / "Desktop" / "zan-lang")))
+    ap.add_argument("--zan-home", default=os.environ.get("ZAN_HOME", str((HERE.parent.parent.parent / "zan-lang") if (HERE.parent.parent.parent / "zan-lang").is_dir() else (Path.home() / "Desktop" / "zan-lang"))))
     ap.add_argument("--out", default=str(HERE / "out" / "THIRD_PARTY_NOTICES.txt"))
     ap.add_argument("--strict", action="store_true")
     a = ap.parse_args()

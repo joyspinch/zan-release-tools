@@ -3,3 +3,4 @@ out/
 *.dmg
 __pycache__/
 .DS_Store
+.zan-cache/

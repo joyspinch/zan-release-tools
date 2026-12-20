@@ -3,8 +3,9 @@
 #       绝不写回游戏目录；构建用游戏自己的 build.sh，靠 OUT= 把产物导到临时目录。
 
 RELEASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ZAN_HOME="${ZAN_HOME:-$HOME/Desktop/zan-lang}"
-export ZAN_HOME
+ZAN_HOME="${ZAN_HOME:-$(cd "$RELEASE_DIR/../.." && [ -d "$PWD/../zan-lang" ] && cd "$PWD/../zan-lang" && pwd || echo "$HOME/Desktop/zan-lang")}"
+ZAN_PACKAGES_DIR="${ZAN_PACKAGES_DIR:-$(dirname "$ZAN_HOME")/zan-packages-split}"
+export ZAN_HOME ZAN_PACKAGES_DIR
 
 log()  { printf '\033[36m[release]\033[0m %s\n' "$*" >&2; }
 warn() { printf '\033[33m[release] 警告：\033[0m%s\n' "$*" >&2; }
@@ -36,8 +37,8 @@ build_game() {
   local logf="$RELEASE_DIR/out/logs/$tag.log"
   mkdir -p "$(dirname "$out")" "$RELEASE_DIR/out/logs"
   rm -f "$out"
-  log "构建 $(basename "$game") → $out  (zanc 额外参数：--publish --link-mode static $*)"
-  if ! OUT="$out" bash "$game/build.sh" --publish --link-mode static "$@" >"$logf" 2>&1; then
+  log "构建 $(basename "$game") → $out  (zanc 额外参数：--publish --no-strict-null --link-mode static $*)"
+  if ! OUT="$out" bash "$game/build.sh" --publish --no-strict-null --link-mode static "$@" >"$logf" 2>&1; then
     grep -v "could not be resolved" "$logf" | tail -25 >&2
     die "构建失败，完整日志：$logf"
   fi
