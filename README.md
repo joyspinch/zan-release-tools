@@ -66,7 +66,7 @@ steamcmd +login <构建账号> +run_app_build "$PWD/out/zhafantian/steam/app_bui
 | 3 | 截图不是单色（`lib/blank-check.py`：主色占比 < 98.5% 且颜色数 > 3；读 PNG/BMP/ZPX1） | 下面的截图来源之一 |
 
 截图来源（按优先级）：
-1. **【首选】外部窗口截图**：`screencapture -l <窗口号>`，窗口出现后一秒、中途、结束前各截一次。这是唯一能证明**窗口真的呈现了画面**的判据。需要运行脚本的终端（Claude 桌面应用 / Terminal / iTerm）有「屏幕录制」权限：系统设置 → 隐私与安全性 → 屏幕录制。窗口截图为空白就直接判失败。（2026-12-07 本机已有权限，实测可用。）
+1. **【首选】外部窗口截图**：`screencapture -l <窗口号>`，窗口出现后一秒、中途、结束前各截一次。这是唯一能证明**窗口真的呈现了画面**的判据。需要运行脚本的终端（ZCode / Terminal / iTerm）有「屏幕录制」权限：系统设置 → 隐私与安全性 → 屏幕录制。窗口截图为空白就直接判失败。（2026-12-07 本机已有权限，实测可用。）
 2. **【无权限时的兜底】游戏侧约定 `ZAN_SMOKE_SHOT`**：冒烟总会设置 `ZAN_SMOKE=1` 和 `ZAN_SMOKE_SHOT=<目录>/smoke.zpx`。游戏读到它时，正常渲染约 60 帧后，把**当前帧画布**用 `Canvas.WritePixels` 写成 ZPX1，然后 `host.RequestStop()` 退出（退出码 0）。旧约定里的 `Snap.Window`（窗口截图）随 `zan_gui` 驱动删除已失效，不要再用。实现（放在 `IGuiHostLoop.Render` 末尾，约 10 行，zhafantian 副本实测可用）：
 
    ```zan
