@@ -118,7 +118,7 @@ steamcmd +login <构建账号> +run_app_build "$PWD/out/zhafantian/steam/app_bui
 ## 已知问题
 
 1. **（旧引擎，已成历史）交叉目标白屏**：2026-11 的 zanc 在 macOS 交叉链接时，只要用到 zan_gui 驱动，就无条件链入 `build/macos/<arch>/zanrt_gui.o`（`src/drivers/gui/gui_compat_mac.c` 兼容垫片）。垫片里空的 `zan_gui_present_full` 和假的 `event_seq/flag` 盖掉了 `libzan_gui.dylib` 的真实实现，导致白屏。当时用影子 ZAN_HOME 绕过。2026-12 新引擎不再导入 zan_gui 驱动，链接命令里已没有这个 .o（实测确认），问题消失；`build/macos/*/zanrt_gui.o` 文件虽然还在，但不会被链入。
-2. **按裸文件名 dlopen（cwd 劫持）**：旧引擎的驱动会从**当前工作目录**加载同名 dylib。新引擎下框架一律按绝对路径加载，剩下的裸文件名只有两处兜底：`libGL.dylib`（仅当 `/System/Library/Frameworks/OpenGL.framework` 加载失败）和 common/steam 的 `libsteam_api.dylib`（先试 exe 同目录、`../Frameworks`，最后才用裸名）。风险已基本消除；冒烟仍在空目录里启动。
+2. **按裸文件名 dlopen（cwd 劫持）**：旧引擎的驱动会从**当前工作目录**加载同名 dylib。新引擎下框架一律按绝对路径加载，剩下的裸文件名只有两处兜底：`libGL.dylib`（仅当 `/System/Library/Frameworks/OpenGL.framework` 加载失败）和 Zan.Sdk.Steam 的 `libsteam_api.dylib`（先试 exe 同目录、`../Frameworks`，最后才用裸名）。风险已基本消除；冒烟仍在空目录里启动。
 3. Windows/Linux 交叉编译不可用（见上表）：这两个平台目前都要在本机构建。
 4. **新引擎 x86_64 切片白屏（2026-12-07，zan-lang 问题）**：universal 包的 x86_64 切片在 Apple 芯片的 Rosetta 下，窗口出现但始终空白：`ZAN_GUI_BACKEND=metal/gl/cpu` 都一样，arm64 的三种后端都正常，同一进程的离屏 `WritePixels` 画面正常。所以坏在 x86_64 的上屏（present）路径，不在绘制。怀疑是纯 Zan 的 `objc_msgSend` 在 x86_64 上传/返回结构体（`CGRect`、`stret`）的 ABI 差异，**未确认**；没有 Intel 真机，不知道真机上是否同样白。因此 `package-mac.sh` 默认改为 `--arch arm64`。zan-lang 修好后用 `--arch universal --smoke --smoke-strict` 验证（冒烟会逐切片检查）。
 5. **zhafantian 在新引擎下需要改两处才能编过**（游戏仓库没改，这里只记录）：`src/view/Plat.zan` 的裸 `GuiHost` 报 E1019 歧义，要写成 `Game.Foundation.Gui.GuiHost`；`src/main.zan` 自带的 `Snap` 类 `DllImport("zan_gui")` 调 `zan_gui_window_snapshot`，链接失败，要改成空操作（巡演 `ZFT_TOUR` 因此不再出截图）。本次验证用的是 `/tmp` 里打了这两处补丁的副本，外加 ZAN_SMOKE_SHOT 钩子。
